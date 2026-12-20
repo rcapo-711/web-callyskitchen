@@ -1,4 +1,4 @@
-import { PaymentMethod, PaymentStatus } from '../../types'
+import { PaymentMethod, PaymentStatus, QRISMode } from '../../types'
 
 export interface CreatePaymentParams {
   orderId: string
@@ -20,6 +20,7 @@ export interface CreatePaymentParams {
 export interface PaymentTransactionResult {
   success: boolean
   paymentMethod: PaymentMethod
+  mode: QRISMode
   status: PaymentStatus
   gatewayReference: string
   qrString?: string
@@ -34,6 +35,7 @@ export interface PaymentStatusCheckResult {
   orderId: string
   status: PaymentStatus
   isPaid: boolean
+  mode?: QRISMode
   transactionTime?: string
   settlementTime?: string
   rawStatus?: string

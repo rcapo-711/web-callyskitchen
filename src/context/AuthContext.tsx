@@ -11,6 +11,7 @@ interface AuthContextType {
   isLoading: boolean
   isLiveConfigured: boolean
   login: (email: string, password: string) => Promise<{ error: AuthError | Error | null }>
+  loginWithGoogle: (redirectPath?: string) => Promise<{ error: AuthError | Error | null }>
   register: (data: {
     email: string
     password: string
@@ -36,7 +37,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const isLive = isSupabaseConfigured()
 
   // Fetch role and profile from Supabase securely
-  const fetchUserProfileAndRole = async (userId: string, email?: string) => {
+  const fetchUserProfileAndRole = async (userId: string, email?: string, metadata?: Record<string, any>) => {
     try {
       // 1. Fetch Profile
       const { data: profileData, error: profileError } = await supabase
@@ -48,12 +49,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (profileData) {
         setProfile(profileData)
       } else if (!profileError || profileError.code === 'PGRST116') {
-        // Fallback default profile if not yet created
+        // Fallback default profile (supports Google OAuth metadata)
+        const displayName =
+          metadata?.full_name ||
+          metadata?.name ||
+          email?.split('@')[0] ||
+          'Pelanggan Calls Kitchen'
         setProfile({
           id: userId,
-          full_name: email?.split('@')[0] || 'Pelanggan Calls Kitchen',
-          phone: '',
-          address: '',
+          full_name: displayName,
+          phone: metadata?.phone || '',
+          address: metadata?.address || '',
         })
       }
 
@@ -86,7 +92,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           const { data: { session } } = await supabase.auth.getSession()
           if (session?.user && mounted) {
             setUser(session.user)
-            await fetchUserProfileAndRole(session.user.id, session.user.email)
+            await fetchUserProfileAndRole(session.user.id, session.user.email, session.user.user_metadata)
           }
         } catch (err) {
           console.warn('Failed to retrieve Supabase session:', err)
@@ -99,7 +105,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               setUser(session.user)
               setTimeout(async () => {
                 if (mounted) {
-                  await fetchUserProfileAndRole(session.user.id, session.user.email)
+                  await fetchUserProfileAndRole(
+                    session.user.id,
+                    session.user.email,
+                    session.user.user_metadata
+                  )
                   setIsLoading(false)
                 }
               }, 0)
@@ -155,7 +165,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
         if (data.user) {
           setUser(data.user)
-          await fetchUserProfileAndRole(data.user.id, data.user.email)
+          await fetchUserProfileAndRole(data.user.id, data.user.email, data.user.user_metadata)
         }
         setIsLoading(false)
         return { error: null }
@@ -198,6 +208,42 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       setIsLoading(false)
       return { error: null }
+    }
+  }
+
+  const loginWithGoogle = async (redirectPath = '/') => {
+    // Only allow safe internal relative redirects to prevent open-redirect attacks
+    const safeRedirect =
+      redirectPath.startsWith('/') && !redirectPath.startsWith('//')
+        ? redirectPath
+        : '/'
+
+    if (!isLive) {
+      return {
+        error: new Error(
+          'Login Google memerlukan koneksi Supabase aktif. Pastikan VITE_SUPABASE_URL dan VITE_SUPABASE_ANON_KEY sudah diisi di file .env serta Google Provider sudah diaktifkan di Dashboard Supabase.'
+        ),
+      }
+    }
+
+    try {
+      const callbackUrl = `${window.location.origin}/auth/callback?redirect=${encodeURIComponent(safeRedirect)}`
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: {
+          redirectTo: callbackUrl,
+          queryParams: {
+            prompt: 'select_account',
+          },
+        },
+      })
+
+      if (error) {
+        return { error }
+      }
+      return { error: null }
+    } catch (err) {
+      return { error: err as Error }
     }
   }
 
@@ -350,6 +396,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isLoading,
         isLiveConfigured: isLive,
         login,
+        loginWithGoogle,
         register,
         logout,
         updateProfile,

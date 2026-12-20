@@ -175,19 +175,25 @@ export const Checkout: React.FC = () => {
             })),
           })
 
-          await supabase.from('payments').insert({
-            order_id: createdOrderId,
-            payment_method: 'qris',
-            amount: validatedTotal,
-            status: 'pending',
-            gateway_reference: qrisResult.gatewayReference,
-            payment_details: {
-              qr_string: qrisResult.qrString,
-              qr_url: qrisResult.qrUrl,
-              expiry_time: qrisResult.expiryTime,
-              provider: qrisResult.providerName,
-            },
-          })
+          // Pada mode 'gateway', Supabase Edge Function sudah menyimpan record payments secara aman.
+          // Pada mode 'static_dynamic' / 'static', simpan metadata QRIS dari client (status tetap 'pending').
+          if (qrisResult.mode !== 'gateway') {
+            await supabase.from('payments').insert({
+              order_id: createdOrderId,
+              payment_method: 'qris',
+              amount: validatedTotal,
+              status: 'pending',
+              gateway_reference: qrisResult.gatewayReference,
+              payment_details: {
+                mode: qrisResult.mode,
+                qr_string: qrisResult.qrString,
+                qr_url: qrisResult.qrUrl,
+                expiry_time: qrisResult.expiryTime,
+                provider: qrisResult.providerName,
+                is_sandbox: qrisResult.isSandbox,
+              },
+            })
+          }
         } else {
           // COD payment record
           await supabase.from('payments').insert({
@@ -212,6 +218,43 @@ export const Checkout: React.FC = () => {
         })
       } else {
         // Local preview fallback mode
+        let localPayment = undefined
+        if (values.payment_method === 'qris') {
+          const qrisResult = await QRISAdapter.createQRISTransaction({
+            orderId: createdOrderId,
+            orderNumber,
+            grossAmount: validatedTotal,
+            customerDetails: {
+              fullName: values.recipient_name,
+              phone: values.recipient_phone,
+              address: values.shipping_address,
+            },
+            items: selectedItems.map((i) => ({
+              id: i.product.id,
+              name: i.product.name,
+              price: i.product.price,
+              quantity: i.quantity,
+            })),
+          })
+          localPayment = {
+            id: 'pay-' + createdOrderId,
+            order_id: createdOrderId,
+            payment_method: 'qris' as const,
+            amount: validatedTotal,
+            status: 'pending' as const,
+            gateway_reference: qrisResult.gatewayReference,
+            payment_details: {
+              mode: qrisResult.mode,
+              qr_string: qrisResult.qrString,
+              qr_url: qrisResult.qrUrl,
+              expiry_time: qrisResult.expiryTime,
+              provider: qrisResult.providerName,
+              is_sandbox: qrisResult.isSandbox,
+            },
+            created_at: now,
+          }
+        }
+
         const localOrder: Order = {
           id: createdOrderId,
           order_number: orderNumber,
@@ -235,6 +278,7 @@ export const Checkout: React.FC = () => {
             quantity: item.quantity,
             subtotal: item.product.price * item.quantity,
           })),
+          payment: localPayment,
         }
 
         // Store to localStorage orders for preview
@@ -376,10 +420,10 @@ export const Checkout: React.FC = () => {
                 <div className="space-y-1">
                   <div className="flex items-center gap-2">
                     <QrCode className="w-5 h-5 text-caramel-600" />
-                    <span className="font-extrabold text-sm text-brown-900">QRIS</span>
+                    <span className="font-extrabold text-sm text-brown-900">QRIS Dinamis</span>
                   </div>
                   <p className="text-xs text-brown-500 leading-relaxed">
-                    Scan via GoPay, BCA, Mandiri, ShopeePay, Dana, dll. Unggah bukti transfer untuk konfirmasi.
+                    Scan via GoPay, BCA, Mandiri, ShopeePay, Dana, dll. Nominal otomatis terisi sesuai total pesanan.
                   </p>
                 </div>
               </label>

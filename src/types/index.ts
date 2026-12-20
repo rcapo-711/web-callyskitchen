@@ -46,6 +46,7 @@ export interface CartItem {
 export type OrderStatus = 'confirmed' | 'processing' | 'shipped' | 'completed' | 'cancelled'
 export type PaymentStatus = 'unpaid' | 'pending' | 'paid' | 'failed' | 'expired' | 'refunded'
 export type PaymentMethod = 'qris' | 'cod'
+export type QRISMode = 'gateway' | 'static_dynamic' | 'static'
 
 export interface OrderItem {
   id: string
@@ -87,16 +88,24 @@ export interface PaymentRecord {
   status: PaymentStatus
   gateway_reference: string | null
   payment_details: {
+    mode?: QRISMode
     qr_string?: string
     qr_url?: string
     expiry_time?: string
     provider?: string
+    midtrans_order_id?: string
+    is_sandbox?: boolean
+    raw_transaction_status?: string
+    settlement_time?: string
+    last_webhook_at?: string
     notes?: string
     received_by_admin?: string
     received_at?: string
     proof_url?: string
     proof_uploaded_at?: string
     rejection_reason?: string
+    rejected_by?: string
+    rejected_at?: string
   } | null
   created_at: string
   updated_at?: string
@@ -121,6 +130,7 @@ export interface StoreSettings {
   address: string
   default_shipping_cost: number
   is_store_open: boolean
+  qris_static_payload?: string
 }
 
 export interface CheckoutFormData {

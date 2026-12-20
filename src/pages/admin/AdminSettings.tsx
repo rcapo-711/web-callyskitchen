@@ -9,11 +9,14 @@ import {
   CheckCircle2,
   AlertCircle,
   ShieldCheck,
+  QrCode,
 } from 'lucide-react'
 import { StoreSettings } from '../../types'
 import { DEFAULT_STORE_SETTINGS } from '../../data/seedData'
 import { Button } from '../../components/common/Button'
 import { supabase, isSupabaseConfigured } from '../../lib/supabase'
+import { QRISAdapter } from '../../lib/payment/qrisAdapter'
+import { validateQRISPayload } from '../../lib/payment/qrisDynamic'
 
 export const AdminSettings: React.FC = () => {
   const [settings, setSettings] = useState<StoreSettings>(DEFAULT_STORE_SETTINGS)
@@ -21,6 +24,10 @@ export const AdminSettings: React.FC = () => {
   const [isSaving, setIsSaving] = useState(false)
   const [saveSuccess, setSaveSuccess] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
+
+  const qrisPayloadValue = settings.qris_static_payload?.trim() || ''
+  const qrisValidation = qrisPayloadValue ? validateQRISPayload(qrisPayloadValue) : null
+  const isGatewayEnabled = QRISAdapter.isGatewayEnabled()
 
   
   useEffect(() => {
@@ -71,6 +78,13 @@ export const AdminSettings: React.FC = () => {
     setIsSaving(true)
     setSaveError(null)
     setSaveSuccess(false)
+
+    // Tolak penyimpanan string QRIS yang tidak valid CRC16 agar tidak merusak checkout
+    if (qrisPayloadValue && qrisValidation && !qrisValidation.valid) {
+      setSaveError(`String QRIS Statis tidak valid: ${qrisValidation.error}`)
+      setIsSaving(false)
+      return
+    }
 
     
     try {
@@ -239,6 +253,76 @@ export const AdminSettings: React.FC = () => {
               onChange={(e) => setSettings({ ...settings, address: e.target.value })}
               className="w-full px-3 py-2.5 rounded-xl bg-cream-50 border border-cream-300 text-sm text-brown-900 outline-none focus:bg-white focus:border-caramel-500 resize-none"
             />
+          </div>
+        </div>
+
+        {/* Dynamic QRIS Configuration */}
+        <div className="space-y-4 pt-4 border-t border-cream-200">
+          <h2 className="text-base font-black text-brown-900 pb-2 border-b border-cream-200 flex items-center gap-2">
+            <QrCode className="w-5 h-5 text-caramel-600" />
+            <span>Konfigurasi QRIS Dinamis</span>
+          </h2>
+
+          <div className="p-3.5 rounded-2xl bg-cream-50 border border-cream-300 text-xs space-y-1">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-bold text-brown-900">Status Midtrans Core API Gateway</span>
+              <span
+                className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
+                  isGatewayEnabled
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    : 'bg-amber-50 text-amber-800 border-amber-200'
+                }`}
+              >
+                {isGatewayEnabled ? 'Aktif (Edge Function)' : 'Belum Aktif'}
+              </span>
+            </div>
+            <p className="text-[11px] text-brown-500 leading-relaxed">
+              {isGatewayEnabled
+                ? 'Gateway Midtrans diprioritaskan untuk verifikasi pembayaran otomatis via webhook SHA-512.'
+                : 'Jika Midtrans belum diaktifkan, Anda dapat memasukkan string QRIS statis asli toko di bawah agar nominal otomatis terisi saat pelanggan scan (EMVCo Dynamic QRIS).'}
+            </p>
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-brown-800 uppercase tracking-wider mb-1">
+              String Payload QRIS Statis Toko (Opsional — Mode Nominal Otomatis)
+            </label>
+            <textarea
+              rows={3}
+              value={settings.qris_static_payload || ''}
+              onChange={(e) => setSettings({ ...settings, qris_static_payload: e.target.value })}
+              placeholder="00020101021126...53033605802ID5913Calls Kitchen...6304XXXX"
+              className="w-full px-3 py-2.5 rounded-xl bg-cream-50 border border-cream-300 text-xs font-mono text-brown-900 outline-none focus:bg-white focus:border-caramel-500 resize-none"
+            />
+            {qrisPayloadValue && qrisValidation && (
+              <div
+                className={`mt-2 p-2.5 rounded-xl text-[11px] font-semibold flex items-start gap-2 border ${
+                  qrisValidation.valid
+                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                    : 'bg-red-50 text-red-700 border-red-200'
+                }`}
+              >
+                {qrisValidation.valid ? (
+                  <>
+                    <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 mt-0.5" />
+                    <span>
+                      QRIS Valid (CRC16 cocok)! Merchant:{' '}
+                      <strong>{qrisValidation.merchantName || '-'}</strong>
+                      {qrisValidation.merchantCity ? ` — ${qrisValidation.merchantCity}` : ''}.
+                      Nominal pesanan akan otomatis disuntikkan ke kode QR.
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <AlertCircle className="w-4 h-4 shrink-0 text-red-600 mt-0.5" />
+                    <span>{qrisValidation.error}</span>
+                  </>
+                )}
+              </div>
+            )}
+            <span className="text-[11px] text-brown-400 mt-1 block">
+              Tip: Scan gambar <code>public/images/qris.jpeg</code> menggunakan aplikasi pembaca QR teks (bukan e-wallet) untuk mendapatkan string <code>000201...</code> asli Anda. Payload QRIS bukan secret key.
+            </span>
           </div>
         </div>
 

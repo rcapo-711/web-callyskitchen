@@ -236,7 +236,7 @@ const fetchPayments = async () => {
       <div className="pb-4 border-b border-cream-300">
         <h1 className="text-3xl font-black text-brown-900 tracking-tight">Kelola Pembayaran</h1>
         <p className="text-sm text-brown-600 mt-1">
-          Daftar transaksi verifikasi QRIS statis dan pencatatan penerimaan uang tunai COD.
+          Daftar transaksi QRIS dinamis (otomatis gateway / nominal otomatis) dan pencatatan uang tunai COD.
         </p>
       </div>
 
@@ -255,7 +255,7 @@ const fetchPayments = async () => {
             Kebijakan Integritas Pembayaran Calls Kitchen
           </span>
           <p className="leading-relaxed text-[11px] text-brown-500">
-            Transaksi QRIS diverifikasi secara manual oleh admin setelah mencocokkan bukti transfer dengan mutasi rekening bank/QRIS toko. Status COD dicatat lunas setelah uang tunai fisik diterima kurir.
+            Transaksi QRIS melalui payment gateway resmi diverifikasi otomatis lewat webhook SHA-512 (tidak dapat diubah manual oleh admin). Transaksi QRIS statis/nominal otomatis tanpa webhook diverifikasi admin berdasarkan mutasi rekening. Status COD dicatat lunas setelah uang tunai diterima kurir.
           </p>
         </div>
       </div>
@@ -293,8 +293,11 @@ const fetchPayments = async () => {
                   const isCOD = o.payment_method === 'cod'
                   const isPaid = o.payment_status === 'paid'
                   const isFailed = o.payment_status === 'failed'
+                  const isExpired = o.payment_status === 'expired'
                   const paymentRecord =
                     payments.find((p) => p.order_id === o.id) || o.payment
+                  const qrisMode = paymentRecord?.payment_details?.mode
+                  const isGatewayQRIS = !isCOD && qrisMode === 'gateway'
                   const proofUrl = paymentRecord?.payment_details?.proof_url
                   const proofUploadedAt = paymentRecord?.payment_details?.proof_uploaded_at
 
@@ -304,8 +307,17 @@ const fetchPayments = async () => {
                         <div className="font-mono font-bold text-brown-900">{o.order_number}</div>
                         <div className="text-[11px] text-brown-500">{o.recipient_name}</div>
                       </td>
-                      <td className="py-3.5 px-4">
+                      <td className="py-3.5 px-4 space-y-1">
                         <StatusBadge status={o.payment_method} type="method" />
+                        {!isCOD && qrisMode && (
+                          <span className="block text-[10px] font-bold text-brown-500">
+                            {qrisMode === 'gateway'
+                              ? 'Otomatis (Gateway)'
+                              : qrisMode === 'static_dynamic'
+                              ? 'Nominal Otomatis'
+                              : 'Statis'}
+                          </span>
+                        )}
                       </td>
                       <td className="py-3.5 px-4 font-black text-brown-900">
                         {formatRupiah(o.total_amount)}
@@ -317,6 +329,11 @@ const fetchPayments = async () => {
                       <td className="py-3.5 px-4">
                         {isCOD ? (
                           <span className="text-brown-400 text-[11px]">- (Tunai COD)</span>
+                        ) : isGatewayQRIS ? (
+                          <span className="inline-flex items-center gap-1 text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded text-[11px] font-semibold border border-emerald-200">
+                            <ShieldCheck className="w-3 h-3" />
+                            <span>Webhook Otomatis</span>
+                          </span>
                         ) : proofUrl ? (
                           <button
                             onClick={() =>
@@ -362,6 +379,16 @@ const fetchPayments = async () => {
                           <span className="inline-flex items-center gap-1 text-red-700 font-bold text-xs">
                             <AlertCircle className="w-4 h-4 text-red-600" />
                             <span>Pembayaran Ditolak</span>
+                          </span>
+                        ) : isExpired ? (
+                          <span className="inline-flex items-center gap-1 text-gray-700 font-bold text-xs">
+                            <Clock className="w-4 h-4 text-gray-500" />
+                            <span>Kedaluwarsa</span>
+                          </span>
+                        ) : isGatewayQRIS ? (
+                          <span className="inline-flex items-center gap-1 text-amber-800 bg-amber-50 px-2.5 py-1 rounded-lg border border-amber-200 font-semibold text-[11px]">
+                            <Clock className="w-3.5 h-3.5 text-amber-600" />
+                            <span>Menunggu Webhook Gateway</span>
                           </span>
                         ) : (
                           <div className="flex items-center gap-1.5">

@@ -13,6 +13,7 @@ import { Payment } from './pages/Payment'
 import { Profile } from './pages/Profile'
 import { Login } from './pages/Auth/Login'
 import { Register } from './pages/Auth/Register'
+import { AuthCallback } from './pages/Auth/AuthCallback'
 
 // Admin Pages
 import { AdminLayout } from './components/layout/AdminLayout'
@@ -40,6 +41,7 @@ export const App: React.FC = () => {
               <Route path="/profile" element={<Profile />} />
               <Route path="/login" element={<Login />} />
               <Route path="/register" element={<Register />} />
+              <Route path="/auth/callback" element={<AuthCallback />} />
             </Route>
 
             {/* Admin Protected Layout */}

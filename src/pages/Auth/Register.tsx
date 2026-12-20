@@ -6,6 +6,7 @@ import * as z from 'zod'
 import { Lock, Mail, User, Phone, MapPin, AlertCircle, ArrowRight } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 import { Button } from '../../components/common/Button'
+import { GoogleSignInButton } from '../../components/common/GoogleSignInButton'
 import { isValidIndonesianPhone } from '../../lib/utils'
 
 const registerSchema = z.object({
@@ -22,13 +23,14 @@ const registerSchema = z.object({
 type RegisterFormValues = z.infer<typeof registerSchema>
 
 export const Register: React.FC = () => {
-  const { register: registerAuth } = useAuth()
+  const { register: registerAuth, loginWithGoogle } = useAuth()
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const redirectPath = searchParams.get('redirect') || '/'
 
   const [authError, setAuthError] = useState<string | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const [isGoogleLoading, setIsGoogleLoading] = useState(false)
 
   const {
     register,
@@ -55,6 +57,16 @@ export const Register: React.FC = () => {
       setIsSubmitting(false)
     } else {
       navigate(redirectPath, { replace: true })
+    }
+  }
+
+  const handleGoogleRegister = async () => {
+    setIsGoogleLoading(true)
+    setAuthError(null)
+    const { error } = await loginWithGoogle(redirectPath)
+    if (error) {
+      setAuthError(error.message || 'Gagal memulai pendaftaran dengan Google.')
+      setIsGoogleLoading(false)
     }
   }
 
@@ -172,6 +184,7 @@ export const Register: React.FC = () => {
           <Button
             type="submit"
             isLoading={isSubmitting}
+            disabled={isGoogleLoading}
             variant="primary"
             size="lg"
             className="w-full text-sm font-bold shadow-md mt-2"
@@ -180,6 +193,19 @@ export const Register: React.FC = () => {
             Daftar Sekarang
           </Button>
         </form>
+
+        <div className="relative flex items-center py-1">
+          <div className="flex-grow border-t border-cream-300" />
+          <span className="shrink-0 mx-3 text-xs font-semibold text-brown-400">atau</span>
+          <div className="flex-grow border-t border-cream-300" />
+        </div>
+
+        <GoogleSignInButton
+          onClick={handleGoogleRegister}
+          isLoading={isGoogleLoading}
+          disabled={isSubmitting}
+          label="Daftar dengan Google"
+        />
 
         <div className="text-center pt-2 text-xs text-brown-600">
           Sudah punya akun?{' '}

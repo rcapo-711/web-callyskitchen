@@ -6,6 +6,7 @@ import * as z from 'zod'
 import { Lock, Mail, AlertCircle, ArrowRight } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 import { Button } from '../../components/common/Button'
+import { GoogleSignInButton } from '../../components/common/GoogleSignInButton'
 
 const loginSchema = z.object({
   email: z.string().email('Format email tidak valid'),
@@ -15,13 +16,14 @@ const loginSchema = z.object({
 type LoginFormValues = z.infer<typeof loginSchema>
 
 export const Login: React.FC = () => {
-  const { login, isLiveConfigured } = useAuth()
+  const { login, loginWithGoogle } = useAuth()
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const redirectPath = searchParams.get('redirect') || '/'
 
   const [authError, setAuthError] = useState<string | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const [isGoogleLoading, setIsGoogleLoading] = useState(false)
 
   const {
     register,
@@ -46,6 +48,16 @@ export const Login: React.FC = () => {
       setIsSubmitting(false)
     } else {
       navigate(redirectPath, { replace: true })
+    }
+  }
+
+  const handleGoogleLogin = async () => {
+    setIsGoogleLoading(true)
+    setAuthError(null)
+    const { error } = await loginWithGoogle(redirectPath)
+    if (error) {
+      setAuthError(error.message || 'Gagal memulai login Google.')
+      setIsGoogleLoading(false)
     }
   }
 
@@ -109,6 +121,7 @@ export const Login: React.FC = () => {
           <Button
             type="submit"
             isLoading={isSubmitting}
+            disabled={isGoogleLoading}
             variant="primary"
             size="lg"
             className="w-full text-sm font-bold shadow-md mt-2"
@@ -117,6 +130,19 @@ export const Login: React.FC = () => {
             Masuk Sekarang
           </Button>
         </form>
+
+        <div className="relative flex items-center py-1">
+          <div className="flex-grow border-t border-cream-300" />
+          <span className="shrink-0 mx-3 text-xs font-semibold text-brown-400">atau</span>
+          <div className="flex-grow border-t border-cream-300" />
+        </div>
+
+        <GoogleSignInButton
+          onClick={handleGoogleLogin}
+          isLoading={isGoogleLoading}
+          disabled={isSubmitting}
+          label="Masuk dengan Google"
+        />
 
         <div className="text-center pt-2 text-xs text-brown-600">
           Belum punya akun?{' '}
