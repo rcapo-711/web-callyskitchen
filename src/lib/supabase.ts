@@ -10,7 +10,7 @@ export const isSupabaseConfigured = (): boolean => {
   return Boolean(
     supabaseUrl && 
     supabaseUrl.startsWith('http') &&
-    supabaseUrl !== 'https://icnbtgkzzocjgjosenca.supabase.co' && 
+    supabaseUrl !== 'https://icnbtgkzzocjgjosenca.supabase.co/rest/v1/' && 
     supabaseAnonKey && 
     supabaseAnonKey.length > 20
   )
@@ -26,8 +26,8 @@ export const getSupabase = (): SupabaseClient => {
       )
     }
     clientInstance = createClient(
-      supabaseUrl || 'https://icnbtgkzzocjgjosenca.supabase.co', 
-      supabaseAnonKey || 'sb_publishable_eyMFNL1fGiVw6IqCBy6DeQ_WNzIJXDX', 
+      supabaseUrl || 'https://icnbtgkzzocjgjosenca.supabase.co/rest/v1/', 
+      supabaseAnonKey || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImljbmJ0Z2t6em9jamdqb3NlbmNhIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTIyODMyMDUsImV4cCI6MjEwNzg1OTIwNX0.hT_PdihAmjt0ZcwNVYwYbEgIipyiGhwtxjKRmW86hk0', 
       {
         auth: {
           persistSession: true,
