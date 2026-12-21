@@ -52,7 +52,7 @@ export class QRISAdapter {
         gatewayReference: '',
         message:
           'Pembayaran QRIS Midtrans membutuhkan koneksi Supabase aktif. Lengkapi VITE_SUPABASE_URL dan VITE_SUPABASE_ANON_KEY di file .env.',
-        isSandbox: PAYMENT_ENV === 'sandbox',
+        isSandbox: PAYMENT_ENV === 'production',
         providerName: 'Midtrans Core API QRIS',
       }
     }
@@ -65,7 +65,7 @@ export class QRISAdapter {
         gatewayReference: '',
         message:
           'Gateway QRIS Midtrans belum diaktifkan. Set VITE_ENABLE_MIDTRANS_QRIS=true (dan Client Key Midtrans) di .env serta deploy Edge Functions Midtrans.',
-        isSandbox: PAYMENT_ENV === 'sandbox',
+        isSandbox: PAYMENT_ENV === 'production',
         providerName: 'Midtrans Core API QRIS',
       }
     }
@@ -92,7 +92,7 @@ export class QRISAdapter {
           status: 'paid',
           gatewayReference: data.transaction_id || `MID-${params.orderNumber}`,
           message: 'Pesanan ini sudah lunas.',
-          isSandbox: Boolean(data.is_sandbox ?? PAYMENT_ENV === 'sandbox'),
+          isSandbox: Boolean(data.is_sandbox ?? PAYMENT_ENV === 'production'),
           providerName: data.provider || 'Midtrans Core API QRIS',
         }
       }
@@ -110,7 +110,7 @@ export class QRISAdapter {
         qrUrl: data.qr_url,
         expiryTime: data.expiry_time,
         message: 'QRIS dinamis berhasil dibuat oleh Midtrans.',
-        isSandbox: Boolean(data.is_sandbox ?? PAYMENT_ENV === 'sandbox'),
+        isSandbox: Boolean(data.is_sandbox ?? PAYMENT_ENV === 'production'),
         providerName: data.provider || 'Midtrans Core API QRIS',
       }
     } catch (err) {
@@ -124,7 +124,7 @@ export class QRISAdapter {
         status: 'pending',
         gatewayReference: '',
         message,
-        isSandbox: PAYMENT_ENV === 'sandbox',
+        isSandbox: PAYMENT_ENV === 'production',
         providerName: 'Midtrans Core API QRIS',
       }
     }
