@@ -9,24 +9,18 @@
 UPDATE public.user_roles
 SET role = 'admin'
 WHERE user_id IN (
-    SELECT id FROM auth.users WHERE email = 'admin@callskitchen.com'
+    SELECT id FROM auth.users WHERE email = 'rafacalraissa@gmail.com'
 );
 
 -- 2. Sisipkan baris admin jika akun belum memiliki baris role
 INSERT INTO public.user_roles (user_id, role)
 SELECT id, 'admin'
 FROM auth.users
-WHERE email = 'admin@callskitchen.com'
+WHERE email = 'rafacalraissa@gmail.com'
   AND NOT EXISTS (
     SELECT 1 FROM public.user_roles r WHERE r.user_id = auth.users.id
   );
 
--- 3. Hapus duplikasi role 'customer' jika sebelumnya sempat tersimpan ganda
-DELETE FROM public.user_roles
-WHERE role = 'customer'
-  AND user_id IN (
-    SELECT id FROM auth.users WHERE email = 'admin@callskitchen.com'
-  );
 
 -- Verifikasi role akun:
 SELECT u.email, r.role, r.created_at
