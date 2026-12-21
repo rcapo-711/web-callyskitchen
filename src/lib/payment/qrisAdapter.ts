@@ -20,7 +20,7 @@ import { PaymentStatus } from '../../types'
  * - Tidak ada QRIS statis, tidak ada unggah bukti bayar manual, dan tidak ada override status dari client.
  */
 
-const PAYMENT_ENV = import.meta.env.VITE_PAYMENT_ENVIRONMENT || 'sandbox'
+const PAYMENT_ENV = import.meta.env.VITE_PAYMENT_ENVIRONMENT || 'production'
 
 export class QRISAdapter {
   /**
