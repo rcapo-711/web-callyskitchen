@@ -175,24 +175,9 @@ export const Checkout: React.FC = () => {
             })),
           })
 
-          // Pada mode 'gateway', Supabase Edge Function sudah menyimpan record payments secara aman.
-          // Pada mode 'static_dynamic' / 'static', simpan metadata QRIS dari client (status tetap 'pending').
-          if (qrisResult.mode !== 'gateway') {
-            await supabase.from('payments').insert({
-              order_id: createdOrderId,
-              payment_method: 'qris',
-              amount: validatedTotal,
-              status: 'pending',
-              gateway_reference: qrisResult.gatewayReference,
-              payment_details: {
-                mode: qrisResult.mode,
-                qr_string: qrisResult.qrString,
-                qr_url: qrisResult.qrUrl,
-                expiry_time: qrisResult.expiryTime,
-                provider: qrisResult.providerName,
-                is_sandbox: qrisResult.isSandbox,
-              },
-            })
+          // Pada mode gateway, Supabase Edge Function sudah menyimpan record payments secara aman.
+          if (!qrisResult.success) {
+            throw new Error(qrisResult.message || 'Gagal membuat transaksi QRIS dinamis.')
           }
         } else {
           // COD payment record
@@ -244,7 +229,7 @@ export const Checkout: React.FC = () => {
             status: 'pending' as const,
             gateway_reference: qrisResult.gatewayReference,
             payment_details: {
-              mode: qrisResult.mode,
+              mode: 'gateway' as const,
               qr_string: qrisResult.qrString,
               qr_url: qrisResult.qrUrl,
               expiry_time: qrisResult.expiryTime,
