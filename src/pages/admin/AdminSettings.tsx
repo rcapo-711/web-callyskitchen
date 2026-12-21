@@ -1,10 +1,7 @@
 import React, { useState, useEffect } from 'react'
 import {
-  Settings,
   Store,
   Phone,
-  MessageCircle,
-  MapPin,
   Truck,
   CheckCircle2,
   AlertCircle,
@@ -16,7 +13,6 @@ import { DEFAULT_STORE_SETTINGS } from '../../data/seedData'
 import { Button } from '../../components/common/Button'
 import { supabase, isSupabaseConfigured } from '../../lib/supabase'
 import { QRISAdapter } from '../../lib/payment/qrisAdapter'
-import { validateQRISPayload } from '../../lib/payment/qrisDynamic'
 
 export const AdminSettings: React.FC = () => {
   const [settings, setSettings] = useState<StoreSettings>(DEFAULT_STORE_SETTINGS)
@@ -25,11 +21,8 @@ export const AdminSettings: React.FC = () => {
   const [saveSuccess, setSaveSuccess] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
 
-  const qrisPayloadValue = settings.qris_static_payload?.trim() || ''
-  const qrisValidation = qrisPayloadValue ? validateQRISPayload(qrisPayloadValue) : null
   const isGatewayEnabled = QRISAdapter.isGatewayEnabled()
 
-  
   useEffect(() => {
     const fetchSettings = async () => {
       setLoading(true)
@@ -37,17 +30,13 @@ export const AdminSettings: React.FC = () => {
       if (!isSupabaseConfigured()) {
         try {
           const local = localStorage.getItem('calls_kitchen_store_settings')
-
-          setSettings(
-            local ? JSON.parse(local) : DEFAULT_STORE_SETTINGS
-          )
+          setSettings(local ? JSON.parse(local) : DEFAULT_STORE_SETTINGS)
         } catch (err) {
           console.error('Error membaca pengaturan lokal:', err)
           setSettings(DEFAULT_STORE_SETTINGS)
         } finally {
           setLoading(false)
         }
-
         return
       }
 
@@ -59,7 +48,6 @@ export const AdminSettings: React.FC = () => {
           .maybeSingle()
 
         if (error) throw error
-
         setSettings(data?.value ?? DEFAULT_STORE_SETTINGS)
       } catch (err) {
         console.error('Error mengambil pengaturan toko:', err)
@@ -72,49 +60,45 @@ export const AdminSettings: React.FC = () => {
     fetchSettings()
   }, [])
 
-
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault()
     setIsSaving(true)
     setSaveError(null)
     setSaveSuccess(false)
 
-    // Tolak penyimpanan string QRIS yang tidak valid CRC16 agar tidak merusak checkout
-    if (qrisPayloadValue && qrisValidation && !qrisValidation.valid) {
-      setSaveError(`String QRIS Statis tidak valid: ${qrisValidation.error}`)
-      setIsSaving(false)
-      return
-    }
-
-    
     try {
+      const payloadToSave = { ...settings }
+      delete (payloadToSave as Record<string, unknown>).qris_static_payload
+
       if (isSupabaseConfigured()) {
         const { error } = await supabase
           .from('store_settings')
           .upsert({
             key: 'general',
-            value: settings,
+            value: payloadToSave,
             updated_at: new Date().toISOString(),
           })
 
         if (error) throw error
       } else {
-        localStorage.setItem(
-          'calls_kitchen_store_settings',
-          JSON.stringify(settings)
-        )
+        localStorage.setItem('calls_kitchen_store_settings', JSON.stringify(payloadToSave))
       }
 
       setSaveSuccess(true)
       setTimeout(() => setSaveSuccess(false), 3000)
     } catch (err) {
-      setSaveError(
-        (err as Error).message || 'Gagal menyimpan pengaturan toko.'
-      )
+      setSaveError((err as Error).message || 'Gagal menyimpan pengaturan toko.')
     } finally {
       setIsSaving(false)
     }
+  }
 
+  if (loading) {
+    return (
+      <div className="max-w-4xl py-10 text-sm text-brown-600">
+        Memuat pengaturan toko...
+      </div>
+    )
   }
 
   return (
@@ -140,15 +124,17 @@ export const AdminSettings: React.FC = () => {
         </div>
       )}
 
-      {/* Security notice */}
       <div className="p-4 bg-cream-50 rounded-2xl border border-cream-300 text-xs text-brown-700 flex items-start gap-3">
         <ShieldCheck className="w-5 h-5 text-caramel-600 shrink-0 mt-0.5" />
         <p className="leading-relaxed text-[11px] text-brown-500">
-          Kunci rahasia (Secret Key) pembayaran disimpan secara aman di backend/Supabase Edge Function Secrets dan tidak pernah disimpan pada tabel publik ini.
+          Kunci rahasia (Server Key) Midtrans disimpan di Supabase Edge Function Secrets dan tidak pernah disimpan pada tabel publik ini.
         </p>
       </div>
 
-      <form onSubmit={handleSaveSettings} className="bg-white rounded-3xl p-6 sm:p-8 border border-cream-300 shadow-xs space-y-6">
+      <form
+        onSubmit={handleSaveSettings}
+        className="bg-white rounded-3xl p-6 sm:p-8 border border-cream-300 shadow-xs space-y-6"
+      >
         <div className="space-y-4">
           <h2 className="text-base font-black text-brown-900 pb-2 border-b border-cream-200 flex items-center gap-2">
             <Store className="w-5 h-5 text-caramel-600" />
@@ -184,7 +170,6 @@ export const AdminSettings: React.FC = () => {
           </div>
         </div>
 
-        {/* Shipping Configuration */}
         <div className="space-y-4 pt-4 border-t border-cream-200">
           <h2 className="text-base font-black text-brown-900 pb-2 border-b border-cream-200 flex items-center gap-2">
             <Truck className="w-5 h-5 text-caramel-600" />
@@ -198,7 +183,9 @@ export const AdminSettings: React.FC = () => {
             <input
               type="number"
               value={settings.default_shipping_cost}
-              onChange={(e) => setSettings({ ...settings, default_shipping_cost: Number(e.target.value) })}
+              onChange={(e) =>
+                setSettings({ ...settings, default_shipping_cost: Number(e.target.value) })
+              }
               min={0}
               step={1000}
               className="w-full px-3 py-2.5 rounded-xl bg-cream-50 border border-cream-300 text-sm text-brown-900 outline-none focus:bg-white focus:border-caramel-500"
@@ -210,7 +197,6 @@ export const AdminSettings: React.FC = () => {
           </div>
         </div>
 
-        {/* Contact Information */}
         <div className="space-y-4 pt-4 border-t border-cream-200">
           <h2 className="text-base font-black text-brown-900 pb-2 border-b border-cream-200 flex items-center gap-2">
             <Phone className="w-5 h-5 text-caramel-600" />
@@ -256,14 +242,13 @@ export const AdminSettings: React.FC = () => {
           </div>
         </div>
 
-        {/* Dynamic QRIS Configuration */}
         <div className="space-y-4 pt-4 border-t border-cream-200">
           <h2 className="text-base font-black text-brown-900 pb-2 border-b border-cream-200 flex items-center gap-2">
             <QrCode className="w-5 h-5 text-caramel-600" />
             <span>Konfigurasi QRIS Dinamis</span>
           </h2>
 
-          <div className="p-3.5 rounded-2xl bg-cream-50 border border-cream-300 text-xs space-y-1">
+          <div className="p-4 rounded-2xl bg-cream-50 border border-cream-300 text-xs space-y-1.5">
             <div className="flex items-center justify-between gap-2">
               <span className="font-bold text-brown-900">Status Midtrans Core API Gateway</span>
               <span
@@ -278,62 +263,14 @@ export const AdminSettings: React.FC = () => {
             </div>
             <p className="text-[11px] text-brown-500 leading-relaxed">
               {isGatewayEnabled
-                ? 'Gateway Midtrans diprioritaskan untuk verifikasi pembayaran otomatis via webhook SHA-512.'
-                : 'Jika Midtrans belum diaktifkan, Anda dapat memasukkan string QRIS statis asli toko di bawah agar nominal otomatis terisi saat pelanggan scan (EMVCo Dynamic QRIS).'}
+                ? 'QRIS Dinamis Midtrans aktif dan diverifikasi otomatis via webhook. Fallback QRIS statis dinonaktifkan; pelanggan juga dapat memilih COD.'
+                : 'Periksa VITE_PAYMENT_GATEWAY_CLIENT_KEY / VITE_ENABLE_MIDTRANS_QRIS di Vercel serta MIDTRANS_SERVER_KEY di Supabase Edge Function Secrets.'}
             </p>
-          </div>
-
-          <div>
-            <label className="block text-xs font-bold text-brown-800 uppercase tracking-wider mb-1">
-              String Payload QRIS Statis Toko (Opsional — Mode Nominal Otomatis)
-            </label>
-            <textarea
-              rows={3}
-              value={settings.qris_static_payload || ''}
-              onChange={(e) => setSettings({ ...settings, qris_static_payload: e.target.value })}
-              placeholder="00020101021126...53033605802ID5913Calls Kitchen...6304XXXX"
-              className="w-full px-3 py-2.5 rounded-xl bg-cream-50 border border-cream-300 text-xs font-mono text-brown-900 outline-none focus:bg-white focus:border-caramel-500 resize-none"
-            />
-            {qrisPayloadValue && qrisValidation && (
-              <div
-                className={`mt-2 p-2.5 rounded-xl text-[11px] font-semibold flex items-start gap-2 border ${
-                  qrisValidation.valid
-                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                    : 'bg-red-50 text-red-700 border-red-200'
-                }`}
-              >
-                {qrisValidation.valid ? (
-                  <>
-                    <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 mt-0.5" />
-                    <span>
-                      QRIS Valid (CRC16 cocok)! Merchant:{' '}
-                      <strong>{qrisValidation.merchantName || '-'}</strong>
-                      {qrisValidation.merchantCity ? ` — ${qrisValidation.merchantCity}` : ''}.
-                      Nominal pesanan akan otomatis disuntikkan ke kode QR.
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <AlertCircle className="w-4 h-4 shrink-0 text-red-600 mt-0.5" />
-                    <span>{qrisValidation.error}</span>
-                  </>
-                )}
-              </div>
-            )}
-            <span className="text-[11px] text-brown-400 mt-1 block">
-              Tip: Scan gambar <code>public/images/qris.jpeg</code> menggunakan aplikasi pembaca QR teks (bukan e-wallet) untuk mendapatkan string <code>000201...</code> asli Anda. Payload QRIS bukan secret key.
-            </span>
           </div>
         </div>
 
         <div className="pt-4 border-t border-cream-200 flex justify-end">
-          <Button
-            type="submit"
-            isLoading={isSaving}
-            variant="primary"
-            size="md"
-            className="font-bold"
-          >
+          <Button type="submit" isLoading={isSaving} variant="primary" size="md" className="font-bold">
             Simpan Pengaturan
           </Button>
         </div>

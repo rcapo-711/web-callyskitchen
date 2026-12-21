@@ -4,11 +4,28 @@ import {
   PaymentStatusCheckResult,
 } from './types'
 import { supabase, isSupabaseConfigured } from '../supabase'
-import { PaymentStatus, QRISMode } from '../../types'
+import { PaymentStatus } from '../../types'
+
+/**
+ * QRIS Payment Adapter — Calls Kitchen (Midtrans Core API Only)
+ *
+ * Seluruh pembayaran QRIS diproses langsung melalui Midtrans Core API via
+ * Supabase Edge Functions:
+ * - `create-qris-payment`   : membuat QRIS dinamis berdasarkan nominal aktual dari database
+ * - `check-payment-status`  : memeriksa status transaksi langsung ke API resmi Midtrans
+ * - `midtrans-webhook`      : menerima notifikasi otomatis dengan verifikasi SHA-512
+ *
+ * Keamanan:
+ * - `MIDTRANS_SERVER_KEY` HANYA disimpan di Supabase Edge Function Secrets (tidak pernah di `VITE_*`).
+ * - Tidak ada QRIS statis, tidak ada unggah bukti bayar manual, dan tidak ada override status dari client.
+ */
 
 const PAYMENT_ENV = import.meta.env.VITE_PAYMENT_ENVIRONMENT || 'sandbox'
 
 export class QRISAdapter {
+  /**
+   * Cek apakah integrasi gateway Midtrans diaktifkan di konfigurasi frontend.
+   */
   public static isGatewayEnabled(): boolean {
     const flag = import.meta.env.VITE_ENABLE_MIDTRANS_QRIS
     const clientKey = import.meta.env.VITE_PAYMENT_GATEWAY_CLIENT_KEY
@@ -22,21 +39,32 @@ export class QRISAdapter {
   }
 
   /**
-   * Buat transaksi QRIS Dinamis resmi via Midtrans Core API (Supabase Edge Function).
-   * Tidak ada fallback ke konversi EMVCo lokal maupun gambar QRIS statis.
+   * Buat transaksi QRIS dinamis melalui Supabase Edge Function `create-qris-payment` (Midtrans).
    */
   public static async createQRISTransaction(
     params: CreatePaymentParams
   ): Promise<PaymentTransactionResult> {
-    if (!isSupabaseConfigured() || !this.isGatewayEnabled()) {
+    if (!isSupabaseConfigured()) {
       return {
         success: false,
         paymentMethod: 'qris',
-        mode: 'gateway',
         status: 'pending',
         gatewayReference: '',
         message:
-          'QRIS Dinamis Midtrans belum aktif. Pastikan Supabase & konfigurasi Midtrans sudah terpasang.',
+          'Pembayaran QRIS Midtrans membutuhkan koneksi Supabase aktif. Lengkapi VITE_SUPABASE_URL dan VITE_SUPABASE_ANON_KEY di file .env.',
+        isSandbox: PAYMENT_ENV === 'sandbox',
+        providerName: 'Midtrans Core API QRIS',
+      }
+    }
+
+    if (!this.isGatewayEnabled()) {
+      return {
+        success: false,
+        paymentMethod: 'qris',
+        status: 'pending',
+        gatewayReference: '',
+        message:
+          'Gateway QRIS Midtrans belum diaktifkan. Set VITE_ENABLE_MIDTRANS_QRIS=true (dan Client Key Midtrans) di .env serta deploy Edge Functions Midtrans.',
         isSandbox: PAYMENT_ENV === 'sandbox',
         providerName: 'Midtrans Core API QRIS',
       }
@@ -46,8 +74,6 @@ export class QRISAdapter {
       const { data, error } = await supabase.functions.invoke('create-qris-payment', {
         body: {
           order_id: params.orderId,
-          gross_amount: params.grossAmount,
-          order_number: params.orderNumber,
         },
       })
 
@@ -59,41 +85,42 @@ export class QRISAdapter {
         throw new Error(data.error)
       }
 
-      if (!data?.qr_string && !data?.qr_url) {
+      if (data?.already_paid) {
         return {
-          success: false,
+          success: true,
           paymentMethod: 'qris',
-          mode: 'gateway',
-          status: 'pending',
-          gatewayReference: '',
-          message: 'Midtrans tidak mengembalikan data QRIS dinamis.',
-          isSandbox: Boolean(data?.is_sandbox ?? PAYMENT_ENV === 'sandbox'),
-          providerName: data?.provider || 'Midtrans Core API QRIS',
+          status: 'paid',
+          gatewayReference: data.transaction_id || `MID-${params.orderNumber}`,
+          message: 'Pesanan ini sudah lunas.',
+          isSandbox: Boolean(data.is_sandbox ?? PAYMENT_ENV === 'sandbox'),
+          providerName: data.provider || 'Midtrans Core API QRIS',
         }
+      }
+
+      if (!data?.qr_string && !data?.qr_url) {
+        throw new Error('Midtrans tidak mengembalikan data QRIS dinamis.')
       }
 
       return {
         success: true,
         paymentMethod: 'qris',
-        mode: 'gateway',
-        status: 'pending',
+        status: (data.status as PaymentStatus) || 'pending',
         gatewayReference: data.transaction_id || `MID-${params.orderNumber}`,
         qrString: data.qr_string,
         qrUrl: data.qr_url,
         expiryTime: data.expiry_time,
-        message: 'QRIS dinamis berhasil dibuat. Pembayaran diverifikasi otomatis.',
+        message: 'QRIS dinamis berhasil dibuat oleh Midtrans.',
         isSandbox: Boolean(data.is_sandbox ?? PAYMENT_ENV === 'sandbox'),
         providerName: data.provider || 'Midtrans Core API QRIS',
       }
     } catch (err) {
       const message =
-        (err as Error)?.message || 'Gagal membuat QRIS dinamis dari Midtrans.'
-      console.warn('[Calls Kitchen] Edge Function create-qris-payment gagal:', err)
-
+        (err as Error)?.message ||
+        'Gagal terhubung ke layanan QRIS Midtrans (Supabase Edge Function).'
+      console.error('[Calls Kitchen] create-qris-payment gagal:', err)
       return {
         success: false,
         paymentMethod: 'qris',
-        mode: 'gateway',
         status: 'pending',
         gatewayReference: '',
         message,
@@ -104,170 +131,95 @@ export class QRISAdapter {
   }
 
   /**
-   * Buat ulang QRIS dinamis resmi via Midtrans (mis. saat QR kedaluwarsa).
+   * Buat ulang QRIS dinamis Midtrans untuk pesanan yang sudah dibuat (mis. saat QR sebelumnya kedaluwarsa atau gagal dibuat).
    */
   public static async regenerateGatewayQRIS(
     orderId: string
   ): Promise<PaymentTransactionResult> {
-    if (!isSupabaseConfigured() || !this.isGatewayEnabled()) {
-      return {
-        success: false,
-        paymentMethod: 'qris',
-        mode: 'gateway',
-        status: 'pending',
-        gatewayReference: '',
-        message: 'Gateway Midtrans belum aktif untuk membuat ulang QRIS dinamis.',
-        isSandbox: PAYMENT_ENV === 'sandbox',
-        providerName: 'Midtrans Core API QRIS',
-      }
-    }
-
-    const { data, error } = await supabase.functions.invoke('create-qris-payment', {
-      body: { order_id: orderId },
+    return this.createQRISTransaction({
+      orderId,
+      orderNumber: '',
+      grossAmount: 0,
+      customerDetails: {
+        fullName: '',
+        phone: '',
+        address: '',
+      },
+      items: [],
     })
-
-    if (error || data?.error) {
-      return {
-        success: false,
-        paymentMethod: 'qris',
-        mode: 'gateway',
-        status: 'pending',
-        gatewayReference: '',
-        message:
-          data?.error ||
-          (error as Error)?.message ||
-          'Gagal membuat ulang QRIS dinamis.',
-        isSandbox: PAYMENT_ENV === 'sandbox',
-        providerName: 'Midtrans Core API QRIS',
-      }
-    }
-
-    return {
-      success: true,
-      paymentMethod: 'qris',
-      mode: 'gateway',
-      status: (data.status as PaymentStatus) || 'pending',
-      gatewayReference: data.transaction_id || '',
-      qrString: data.qr_string,
-      qrUrl: data.qr_url,
-      expiryTime: data.expiry_time,
-      message: 'QRIS dinamis baru berhasil dibuat.',
-      isSandbox: Boolean(data.is_sandbox ?? PAYMENT_ENV === 'sandbox'),
-      providerName: data.provider || 'Midtrans Core API QRIS',
-    }
   }
 
   /**
-   * Upload bukti pembayaran dinonaktifkan untuk alur QRIS Dinamis Midtrans.
-   */
-  public static async uploadPaymentProof(
-    _orderId: string,
-    _proofUrl: string
-  ): Promise<{ success: boolean; message: string }> {
-    return {
-      success: false,
-      message:
-        'QRIS Dinamis Midtrans diverifikasi otomatis dan tidak memerlukan unggah bukti transfer.',
-    }
-  }
-
-  /**
-   * Verifikasi manual dinonaktifkan karena status pembayaran dikelola webhook Midtrans.
-   */
-  public static async verifyPaymentByAdmin(
-    _orderId: string,
-    _adminId: string,
-    _adminName: string
-  ): Promise<{ success: boolean; message: string }> {
-    return {
-      success: false,
-      message:
-        'Transaksi QRIS Dinamis diverifikasi otomatis oleh Midtrans dan tidak diproses manual.',
-    }
-  }
-
-  /**
-   * Penolakan manual dinonaktifkan karena status pembayaran dikelola Midtrans.
-   */
-  public static async rejectPaymentByAdmin(
-    _orderId: string,
-    _adminId: string,
-    _adminName: string,
-    _reason: string
-  ): Promise<{ success: boolean; message: string }> {
-    return {
-      success: false,
-      message:
-        'Transaksi QRIS Dinamis dikelola oleh server Midtrans dan tidak dapat ditolak manual.',
-    }
-  }
-
-  /**
-   * Cek status pembayaran QRIS Dinamis dari Midtrans / database Supabase.
+   * Periksa status pembayaran QRIS langsung ke API resmi Midtrans melalui Edge Function `check-payment-status`.
    */
   public static async checkPaymentStatus(
-    orderId: string,
-    mode?: QRISMode
+    orderId: string
   ): Promise<PaymentStatusCheckResult> {
-    if (isSupabaseConfigured()) {
-      if (this.isGatewayEnabled() && (!mode || mode === 'gateway')) {
-        try {
-          const { data, error } = await supabase.functions.invoke('check-payment-status', {
-            body: { order_id: orderId },
-          })
-
-          if (!error && data?.status) {
-            return {
-              orderId,
-              status: data.status as PaymentStatus,
-              isPaid: data.status === 'paid',
-              mode: 'gateway',
-              transactionTime: data.transaction_time,
-              settlementTime: data.settlement_time,
-              rawStatus: data.raw_status,
-              message: data.message || 'Status berhasil diperiksa dari Midtrans.',
-            }
-          }
-        } catch (err) {
-          console.warn(
-            '[Calls Kitchen] Edge Function check-payment-status gagal, cek database:',
-            err
-          )
-        }
+    if (!isSupabaseConfigured()) {
+      return {
+        orderId,
+        status: 'pending',
+        isPaid: false,
+        message: 'Supabase belum dikonfigurasi sehingga status Midtrans tidak dapat diperiksa.',
       }
+    }
 
+    if (this.isGatewayEnabled()) {
       try {
-        const { data: paymentRecord } = await supabase
-          .from('payments')
-          .select('*')
-          .eq('order_id', orderId)
-          .maybeSingle()
+        const { data, error } = await supabase.functions.invoke('check-payment-status', {
+          body: { order_id: orderId },
+        })
 
-        if (paymentRecord) {
-          const isPaid = paymentRecord.status === 'paid'
+        if (error) {
+          throw error
+        }
+
+        if (data?.status) {
           return {
             orderId,
-            status: paymentRecord.status as PaymentStatus,
-            isPaid,
-            mode: 'gateway',
-            transactionTime: paymentRecord.created_at,
-            settlementTime: paymentRecord.verified_at,
-            message: isPaid
-              ? 'Pembayaran telah terverifikasi lunas otomatis oleh Midtrans.'
-              : 'Menunggu pembayaran QRIS dipindai dan diverifikasi oleh Midtrans.',
+            status: data.status as PaymentStatus,
+            isPaid: data.status === 'paid',
+            transactionTime: data.transaction_time,
+            settlementTime: data.settlement_time,
+            rawStatus: data.raw_status,
+            message: data.message || 'Status pembayaran berhasil diverifikasi dari Midtrans.',
           }
         }
       } catch (err) {
-        console.warn('[Calls Kitchen] Gagal membaca data pembayaran:', err)
+        console.warn('[Calls Kitchen] Edge Function check-payment-status gagal:', err)
       }
+    }
+
+    // Fallback baca status terkini dari tabel payments di database (read-only)
+    try {
+      const { data: paymentRecord } = await supabase
+        .from('payments')
+        .select('status, created_at, verified_at')
+        .eq('order_id', orderId)
+        .maybeSingle()
+
+      if (paymentRecord) {
+        const isPaid = paymentRecord.status === 'paid'
+        return {
+          orderId,
+          status: paymentRecord.status as PaymentStatus,
+          isPaid,
+          transactionTime: paymentRecord.created_at,
+          settlementTime: paymentRecord.verified_at,
+          message: isPaid
+            ? 'Pembayaran QRIS telah terverifikasi lunas oleh Midtrans.'
+            : 'Menunggu pembayaran dipindai dan diverifikasi otomatis oleh Midtrans.',
+        }
+      }
+    } catch (err) {
+      console.warn('[Calls Kitchen] Gagal membaca tabel payments:', err)
     }
 
     return {
       orderId,
       status: 'pending',
       isPaid: false,
-      mode: 'gateway',
-      message: 'Menunggu pembayaran QRIS dinamis.',
+      message: 'Transaksi QRIS Midtrans belum terbentuk atau masih menunggu pembayaran.',
     }
   }
 }
